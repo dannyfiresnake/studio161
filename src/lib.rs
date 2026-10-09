@@ -164,8 +164,8 @@ fn setup_tray(app: &mut tauri::App, url: String) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Regular);
 
-    let show_ui = MenuItemBuilder::with_id("show", "Show UI").build(app)?;
-    let url_item = MenuItemBuilder::with_id("url", format!("Copy URL: {}", url)).build(app)?;
+    let show_ui = MenuItemBuilder::with_id("show", "Show").build(app)?;
+    let url_item = MenuItemBuilder::with_id("url", &url).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
 
     let menu = MenuBuilder::new(app)
@@ -176,8 +176,16 @@ fn setup_tray(app: &mut tauri::App, url: String) -> tauri::Result<()> {
         .item(&quit)
         .build()?;
 
+    // The colorful app icon has an opaque rounded-square background. Using it
+    // as a macOS template icon turns that whole background into a solid block,
+    // so the menu bar gets its own transparent monochrome asset.
+    #[cfg(target_os = "macos")]
+    let tray_icon = tauri::image::Image::new(include_bytes!("../icons/tray-icon.rgba"), 36, 36);
+    #[cfg(not(target_os = "macos"))]
+    let tray_icon = app.default_window_icon().cloned().unwrap();
+
     let _tray = TrayIconBuilder::new()
-        .icon(app.default_window_icon().cloned().unwrap())
+        .icon(tray_icon)
         .icon_as_template(true)
         .tooltip(&format!("Studio161 — {}", url))
         .menu(&menu)
@@ -186,15 +194,23 @@ fn setup_tray(app: &mut tauri::App, url: String) -> tauri::Result<()> {
             move |app, event| match event.id().as_ref() {
                 "url" => {
                     use std::process::Command;
-                    let mut child = Command::new("pbcopy")
+                    let child = Command::new("pbcopy")
                         .stdin(std::process::Stdio::piped())
-                        .spawn()
-                        .expect("pbcopy failed");
-                    if let Some(stdin) = child.stdin.as_mut() {
-                        use std::io::Write;
-                        let _ = write!(stdin, "{}", url_copy);
+                        .spawn();
+                    if let Ok(mut child) = child {
+                        if let Some(stdin) = child.stdin.as_mut() {
+                            use std::io::Write;
+                            let _ = write!(stdin, "{}", url_copy);
+                        }
+                        if child.wait().is_ok_and(|status| status.success()) {
+                            let _ = Command::new("osascript")
+                                .args([
+                                    "-e",
+                                    r#"display notification "URL copied to clipboard" with title "Studio161""#,
+                                ])
+                                .spawn();
+                        }
                     }
-                    let _ = child.wait();
                 }
                 "show" => {
                     if let Some(win) = app.get_webview_window("main") {
@@ -248,7 +264,7 @@ pub fn run() {
         // the traffic lights.
         #[cfg(target_os = "linux")]
         let win_builder = win_builder.decorations(false);
-        let window = win_builder.build()?;
+        let _window = win_builder.build()?;
 
         // WebKitGTK shows its own native context menu (Reload / Go Back /
         // Inspect) on right-click, and preventDefault() on the DOM event does
@@ -256,7 +272,7 @@ pub fn run() {
         #[cfg(target_os = "linux")]
         {
             use webkit2gtk::WebViewExt;
-            window.with_webview(|webview| {
+            _window.with_webview(|webview| {
                 webview.inner().connect_context_menu(|_, _, _, _| true);
             })?;
         }

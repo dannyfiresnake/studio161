@@ -33,18 +33,25 @@
     {
       "channel": 4,
       "color": "#ffffff",
-      "icon": "cable.svg",
+      "icon": "guitar.svg",
       "iconScale": 0.8,
       "id": "cablered",
       "name": "White wireless"
     },
     {
-      "channel": 3,
+      "channel": 2,
       "color": "#ffffff",
-      "icon": "cable.svg",
+      "icon": "guitar.svg",
       "iconScale": 0.9,
       "id": "cablewhite",
       "name": "Green wireless"
+    },
+    {
+      "channel": 3,
+      "color": "#ffffff",
+      "icon": "cable.svg",
+      "id": "cc",
+      "name": "White cable"
     },
     {
       "channel": 6,
@@ -90,8 +97,15 @@
       "name": "Microphone"
     },
     {
-      "channel": 1,
+      "channel": 15,
       "color": "#ffbf00",
+      "icon": "tablet.svg",
+      "id": "oom",
+      "name": "Oom"
+    },
+    {
+      "channel": 1,
+      "color": "#ffa348",
       "icon": "laptop.svg",
       "id": "mac",
       "name": "Mac"
@@ -122,6 +136,13 @@
     }
   ],
   "outputs": [
+    {
+      "color": "#ffffff",
+      "icon": "speaker.svg",
+      "id": "6c",
+      "main": 3,
+      "name": "🔈 Work"
+    },
     {
       "color": "#f0f0f0",
       "icon": "speaker.svg",

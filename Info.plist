@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged into the bundle's Info.plist by tauri-build. Without the Local
+  Network usage string, macOS silently denies LAN traffic (discovery
+  broadcasts and the TCP connection fail with "No route to host") instead
+  of prompting the user.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Studio161 discovers and controls your Wing mixer on the local network.</string>
+	<!-- Menu bar app: no Dock icon, no Cmd-Tab entry. -->
+	<key>LSUIElement</key>
+	<true/>
+</dict>
+</plist>

@@ -1,7 +1,58 @@
 <script setup>
+import { computed, ref, watch } from 'vue'
 import { config, view } from '../store.js'
 import OutputHeader from './OutputHeader.vue'
 import InputRow from './InputRow.vue'
+import GroupHeader from './GroupHeader.vue'
+
+// Rows (inputs, then fx) become blocks: a grouped row pulls its whole group
+// in at the position of the group's first member; ungrouped rows stand alone.
+// A row naming a group that doesn't exist is treated as ungrouped.
+const blocks = computed(() => {
+  const cfg = config.value
+  const groupsById = Object.fromEntries((cfg.groups || []).map((g) => [g.id, g]))
+  const rows = [
+    ...cfg.inputs.map((e) => ({ entity: e, isInput: true, key: 'in-' + e.id })),
+    ...cfg.fx.map((e) => ({ entity: e, isInput: false, key: 'fx-' + e.id })),
+  ]
+  const out = []
+  const groupBlocks = {}
+  for (const row of rows) {
+    const g = groupsById[row.entity.group]
+    if (!g) {
+      out.push({ type: 'row', key: row.key, row })
+    } else if (groupBlocks[g.id]) {
+      groupBlocks[g.id].rows.push(row)
+    } else {
+      groupBlocks[g.id] = { type: 'group', key: 'group-' + g.id, group: g, rows: [row] }
+      out.push(groupBlocks[g.id])
+    }
+  }
+  return out
+})
+
+// Collapsed groups are a per-device view preference, not shared config.
+function loadCollapsed() {
+  try {
+    return JSON.parse(localStorage.getItem('collapsedGroups') || '[]')
+  } catch {
+    return []
+  }
+}
+const collapsed = ref(new Set(loadCollapsed()))
+watch(
+  collapsed,
+  (v) => {
+    try {
+      localStorage.setItem('collapsedGroups', JSON.stringify([...v]))
+    } catch {}
+  },
+  { deep: true }
+)
+function toggleGroup(id) {
+  if (collapsed.value.has(id)) collapsed.value.delete(id)
+  else collapsed.value.add(id)
+}
 </script>
 
 <template>
@@ -24,10 +75,22 @@ import InputRow from './InputRow.vue'
       </div>
     </div>
 
-    <!-- Input rows, then FX rows -->
+    <!-- Input rows, then FX rows, with grouped rows gathered under their group -->
     <div id="input-rows">
-      <InputRow v-for="inp in config.inputs" :key="'in-' + inp.id" :entity="inp" :is-input="true" />
-      <InputRow v-for="fx in config.fx" :key="'fx-' + fx.id" :entity="fx" :is-input="false" />
+      <template v-for="b in blocks" :key="b.key">
+        <InputRow v-if="b.type === 'row'" :entity="b.row.entity" :is-input="b.row.isInput" />
+        <div v-else class="row-group" :class="{ collapsed: collapsed.has(b.group.id) }">
+          <GroupHeader
+            :group="b.group"
+            :rows="b.rows"
+            :collapsed="collapsed.has(b.group.id)"
+            @toggle="toggleGroup(b.group.id)"
+          />
+          <template v-if="!collapsed.has(b.group.id)">
+            <InputRow v-for="r in b.rows" :key="r.key" :entity="r.entity" :is-input="r.isInput" />
+          </template>
+        </div>
+      </template>
     </div>
   </div>
 </template>

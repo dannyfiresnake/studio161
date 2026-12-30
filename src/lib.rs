@@ -1,10 +1,11 @@
 mod bridge;
 mod config;
+mod speakers;
 
 use axum::{
     extract::{
         ws::{Message, WebSocket},
-        State, WebSocketUpgrade,
+        Path, State, WebSocketUpgrade,
     },
     response::{IntoResponse, Json},
     routing::{get, post},
@@ -26,6 +27,7 @@ struct AppState {
     raw_config: RwLock<serde_json::Value>,
     config_path: std::path::PathBuf,
     wing_host: Option<String>,
+    speakers: Arc<speakers::Hub>,
 }
 
 const PORT: u16 = 3161;
@@ -90,6 +92,7 @@ fn load_state(config_path: std::path::PathBuf, wing_host: Option<String>) -> Arc
         raw_config: RwLock::new(raw_config),
         config_path,
         wing_host,
+        speakers: speakers::Hub::start(),
     })
 }
 
@@ -133,6 +136,8 @@ fn start_server(state: Arc<AppState>, static_dir: Option<std::path::PathBuf>) {
             .route("/api/config", get(get_config))
             .route("/api/config/raw", get(get_raw_config))
             .route("/api/config/raw", post(save_raw_config))
+            .route("/api/speakers", get(get_speakers))
+            .route("/api/speakers/{id}/power", post(set_speaker_power))
             .route("/ws", get(ws_upgrade));
         let router = match static_dir {
             Some(dir) => router.fallback_service(ServeDir::new(dir)),
@@ -154,6 +159,40 @@ fn start_server(state: Arc<AppState>, static_dir: Option<std::path::PathBuf>) {
     });
 }
 
+/// Show, un-minimize and focus the main window, and bring the app to the front.
+#[cfg(desktop)]
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+/// Tray left-click: hide the window when it is already in front of you,
+/// otherwise bring it there. "In front" means visible, on the current
+/// desktop, and not covered by another app's window; focus is ignored since
+/// a menu-bar-only app loses it the moment another app is clicked.
+#[cfg(desktop)]
+fn toggle_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let visible = win.is_visible().unwrap_or(false);
+        #[cfg(target_os = "macos")]
+        let in_front = visible
+            && win
+                .ns_window()
+                .map(|w| unsafe { macos_window::is_frontmost_on_active_space(w) })
+                .unwrap_or(false);
+        #[cfg(not(target_os = "macos"))]
+        let in_front = visible;
+        if in_front {
+            let _ = win.hide();
+        } else {
+            show_main_window(app);
+        }
+    }
+}
+
 #[cfg(desktop)]
 fn setup_tray(app: &mut tauri::App, url: String) -> tauri::Result<()> {
     use tauri::{
@@ -162,16 +201,15 @@ fn setup_tray(app: &mut tauri::App, url: String) -> tauri::Result<()> {
     };
 
     #[cfg(target_os = "macos")]
-    app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    // Menu bar only: no Dock icon and no Cmd-Tab entry. Info.plist's
+    // LSUIElement does the same from launch, so the Dock never flashes.
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-    let show_ui = MenuItemBuilder::with_id("show", "Show").build(app)?;
     let url_item = MenuItemBuilder::with_id("url", &url).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
 
     let menu = MenuBuilder::new(app)
         .item(&url_item)
-        .separator()
-        .item(&show_ui)
         .separator()
         .item(&quit)
         .build()?;
@@ -184,14 +222,38 @@ fn setup_tray(app: &mut tauri::App, url: String) -> tauri::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let tray_icon = app.default_window_icon().cloned().unwrap();
 
-    let _tray = TrayIconBuilder::new()
+    // On macOS an NSStatusItem with a menu attached opens it on every click
+    // and never reports the click, so the tray is built without one and the
+    // menu is attached only for the duration of a right-click (see below).
+    #[cfg(target_os = "macos")]
+    let tray_builder = TrayIconBuilder::new();
+    #[cfg(not(target_os = "macos"))]
+    let tray_builder = TrayIconBuilder::new().menu(&menu).show_menu_on_left_click(false);
+
+    let tray = tray_builder
         .icon(tray_icon)
         .icon_as_template(true)
         .tooltip(&format!("Studio161 — {}", url))
-        .menu(&menu)
+        .on_tray_icon_event(|tray, event| {
+            use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+            if let TrayIconEvent::Click { button, button_state: MouseButtonState::Down, .. } = event {
+                match button {
+                    MouseButton::Left => toggle_main_window(tray.app_handle()),
+                    #[cfg(target_os = "macos")]
+                    MouseButton::Right => {
+                        let _ = tray.with_inner_tray_icon(|inner| {
+                            if let Some(item) = inner.ns_status_item() {
+                                macos_tray::popup_menu(&item);
+                            }
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        })
         .on_menu_event({
             let url_copy = url.clone();
-            move |app, event| match event.id().as_ref() {
+            move |_app, event| match event.id().as_ref() {
                 "url" => {
                     use std::process::Command;
                     let child = Command::new("pbcopy")
@@ -212,12 +274,6 @@ fn setup_tray(app: &mut tauri::App, url: String) -> tauri::Result<()> {
                         }
                     }
                 }
-                "show" => {
-                    if let Some(win) = app.get_webview_window("main") {
-                        let _ = win.show();
-                        let _ = win.set_focus();
-                    }
-                }
                 "quit" => {
                     std::process::exit(0);
                 }
@@ -226,7 +282,117 @@ fn setup_tray(app: &mut tauri::App, url: String) -> tauri::Result<()> {
         })
         .build(app)?;
 
+    // Tauri has no accessor for the native NSMenu, so attach it once to read
+    // it back off the status item, keep it, and detach it again.
+    #[cfg(target_os = "macos")]
+    {
+        tray.set_menu(Some(menu))?;
+        tray.with_inner_tray_icon(|inner| {
+            if let Some(item) = inner.ns_status_item() {
+                macos_tray::capture_menu(&item);
+            }
+        })?;
+        tray.set_menu(None::<tauri::menu::Menu<tauri::Wry>>)?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = tray;
+
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+mod macos_window {
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+    use objc2_foundation::{ns_string, NSArray, NSDictionary, NSNumber, NSString};
+    use std::ffi::c_void;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> *mut c_void;
+    }
+    const ON_SCREEN_ONLY: u32 = 1 << 0;
+    const EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
+
+    /// Showing the window brings it to the desktop you are on, instead of
+    /// macOS switching you to whichever desktop it was last left on.
+    ///
+    /// # Safety
+    /// `ns_window` must be a live NSWindow pointer, used on the main thread.
+    pub unsafe fn move_to_active_space(ns_window: *mut c_void) {
+        let w = &*(ns_window as *const NSWindow);
+        w.setCollectionBehavior(w.collectionBehavior() | NSWindowCollectionBehavior::MoveToActiveSpace);
+    }
+
+    /// True when the window is on the current desktop and is the frontmost
+    /// ordinary (layer 0) window there, i.e. nothing from any app covers it.
+    ///
+    /// # Safety
+    /// `ns_window` must be a live NSWindow pointer, used on the main thread.
+    pub unsafe fn is_frontmost_on_active_space(ns_window: *mut c_void) -> bool {
+        let w = &*(ns_window as *const NSWindow);
+        if !w.isOnActiveSpace() {
+            return false;
+        }
+        let ours = w.windowNumber() as i64;
+        // On-screen windows of the current desktop, front to back. Window
+        // numbers and layers need no Screen Recording permission.
+        let raw = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP_ELEMENTS, 0);
+        let Some(list) = Retained::<NSArray<NSDictionary<NSString, AnyObject>>>::from_raw(raw.cast())
+        else {
+            return false;
+        };
+        let number = |d: &NSDictionary<NSString, AnyObject>, key: &NSString| {
+            d.objectForKey(key)
+                .and_then(|v| v.downcast::<NSNumber>().ok())
+        };
+        for d in list.iter() {
+            let layer = number(&d, ns_string!("kCGWindowLayer")).map(|n| n.integerValue());
+            let alpha = number(&d, ns_string!("kCGWindowAlpha")).map(|n| n.doubleValue());
+            // Skip menu bar, Dock, overlays and invisible helper windows.
+            if layer != Some(0) || alpha.is_some_and(|a| a <= 0.0) {
+                continue;
+            }
+            let id = number(&d, ns_string!("kCGWindowNumber")).map(|n| n.integerValue() as i64);
+            return id == Some(ours);
+        }
+        false
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos_tray {
+    use objc2::rc::Retained;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSMenu, NSStatusItem};
+    use std::cell::RefCell;
+
+    thread_local! {
+        static MENU: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
+    }
+
+    pub fn capture_menu(item: &NSStatusItem) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let menu = item.menu(mtm);
+        MENU.with(|m| *m.borrow_mut() = menu);
+    }
+
+    /// Attach the menu, open it (performClick runs its tracking loop until it
+    /// closes), then detach it so left clicks reach the app again.
+    pub fn popup_menu(item: &NSStatusItem) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        MENU.with(|m| {
+            let Some(menu) = &*m.borrow() else { return };
+            unsafe {
+                item.setMenu(Some(menu));
+                if let Some(button) = item.button(mtm) {
+                    button.performClick(None);
+                }
+                item.setMenu(None);
+            }
+        });
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -256,7 +422,8 @@ pub fn run() {
         let win_builder = win_builder
             .title("Studio161")
             .inner_size(1200.0, 900.0)
-            .min_inner_size(600.0, 500.0);
+            .min_inner_size(600.0, 500.0)
+            .minimizable(false);
         // Wayland compositors advertise no server-side decorations, so GTK
         // draws its own titlebar: a strip of min/max/close buttons that just
         // duplicates what the window manager already does. Drop it. Not done
@@ -265,6 +432,21 @@ pub fn run() {
         #[cfg(target_os = "linux")]
         let win_builder = win_builder.decorations(false);
         let _window = win_builder.build()?;
+
+        // minimizable(false) only greys out the yellow traffic light on
+        // macOS. Hiding it alone leaves a gap that pushes the green button
+        // into the title, so hide green too and keep just the close button.
+        #[cfg(target_os = "macos")]
+        if let Ok(ns_window) = _window.ns_window() {
+            unsafe { macos_window::move_to_active_space(ns_window) };
+            use objc2_app_kit::{NSWindow, NSWindowButton};
+            let ns_window = unsafe { &*(ns_window as *const NSWindow) };
+            for kind in [NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+                if let Some(button) = ns_window.standardWindowButton(kind) {
+                    button.setHidden(true);
+                }
+            }
+        }
 
         // WebKitGTK shows its own native context menu (Reload / Go Back /
         // Inspect) on right-click, and preventDefault() on the DOM event does
@@ -288,7 +470,6 @@ pub fn run() {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             let _ = window.hide();
-            // Keep dock icon visible so clicking it can reopen
         }
     });
 
@@ -297,11 +478,9 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
+            // Opening the app again (Finder, Spotlight) while it is running.
             if let tauri::RunEvent::Reopen { .. } = _event {
-                if let Some(win) = _app.get_webview_window("main") {
-                    let _ = win.show();
-                    let _ = win.set_focus();
-                }
+                show_main_window(_app);
             }
         });
 }
@@ -328,6 +507,32 @@ async fn save_raw_config(
     Ok(Json(serde_json::json!({"ok": true})))
 }
 
+async fn get_speakers(State(state): State<Arc<AppState>>) -> Json<Vec<speakers::RoomView>> {
+    Json(state.speakers.rooms())
+}
+
+#[derive(serde::Deserialize)]
+struct PowerReq {
+    on: bool,
+}
+
+async fn set_speaker_power(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(req): Json<PowerReq>,
+) -> axum::http::StatusCode {
+    if state.speakers.set_power(&id, req.on) {
+        axum::http::StatusCode::NO_CONTENT
+    } else {
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    }
+}
+
+fn speakers_msg(state: &AppState) -> Message {
+    let json = serde_json::json!({ "type": "speakers", "rooms": state.speakers.rooms() });
+    Message::Text(json.to_string().into())
+}
+
 async fn ws_upgrade(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
@@ -340,8 +545,25 @@ async fn handle_ws(mut socket: WebSocket, state: Arc<AppState>) {
 
     let (cmd_tx, mut evt_rx) = bridge::spawn_bridge(state.wing_host.clone());
 
+    // Speaker power state rides the same socket: a snapshot now, then one
+    // on every change.
+    let mut speakers_rx = state.speakers.subscribe();
+    if socket.send(speakers_msg(&state)).await.is_err() {
+        return;
+    }
+
     loop {
         tokio::select! {
+            changed = speakers_rx.recv() => {
+                match changed {
+                    Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        if socket.send(speakers_msg(&state)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => {}
+                }
+            }
             evt = evt_rx.recv() => {
                 match evt {
                     Some(msg) => {

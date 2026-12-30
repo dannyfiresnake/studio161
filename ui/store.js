@@ -6,6 +6,8 @@ export const state = reactive({}) // wing property id → value (mutations drive
 export const status = ref('disconnected') // 'disconnected' | 'connecting' | 'connected'
 export const statusText = ref('Disconnected')
 export const view = ref('mixer') // 'mixer' | 'settings'
+// Dutch & Dutch rooms found on the network: id → { id, name, model, on }
+export const speakers = ref({})
 
 let ws = null
 
@@ -85,6 +87,8 @@ export async function connect() {
       retryDelay = RETRY_MIN
       autoRetry = false
       requestAllData()
+    } else if (msg.type === 'speakers') {
+      speakers.value = Object.fromEntries(msg.rooms.map((r) => [r.id, r]))
     } else if (msg.type === 'disconnected') {
       onDisconnected()
     } else if (
@@ -124,6 +128,23 @@ export function disconnect() {
   else {
     status.value = 'disconnected'
     statusText.value = 'Disconnected'
+  }
+}
+
+// Wake (forcing the XLR/AES input) or sleep a Dutch & Dutch room. The server
+// pushes the confirmed state back over the socket.
+export async function setSpeakerPower(roomId, on) {
+  const room = speakers.value[roomId]
+  if (room) room.on = on // optimistic
+  try {
+    const resp = await fetch(`/api/speakers/${encodeURIComponent(roomId)}/power`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ on }),
+    })
+    if (!resp.ok) throw new Error(resp.status)
+  } catch {
+    if (room) room.on = !on
   }
 }
 

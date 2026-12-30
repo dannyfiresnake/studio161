@@ -14,12 +14,31 @@ const AVAILABLE_ICONS = [
 // The raw (unresolved) config, edited in place then POSTed back.
 const raw = ref(null)
 
+// Dutch & Dutch rooms on the network, for the output → speaker link.
+const speakerRooms = ref([])
+
 onMounted(async () => {
   loadCustomIconList()
+  fetch('/api/speakers')
+    .then((r) => r.json())
+    .then((rooms) => (speakerRooms.value = rooms))
+    .catch(() => {})
   const resp = await fetch('/api/config/raw')
-  raw.value = reactive(await resp.json())
+  const cfg = await resp.json()
+  cfg.groups ||= []
+  raw.value = reactive(cfg)
   watch(raw, onEdit, { deep: true })
 })
+
+// A linked room that isn't on the network right now still needs an option,
+// or the select would show it as "None".
+function speakerOptions(item) {
+  const opts = speakerRooms.value.map((r) => ({ id: r.id, label: `${r.name} (${r.model})` }))
+  if (item.speaker && !opts.some((o) => o.id === item.speaker)) {
+    opts.push({ id: item.speaker, label: 'Not found on network' })
+  }
+  return opts
+}
 
 const sections = [
   {
@@ -32,6 +51,7 @@ const sections = [
       { key: 'icon', label: 'Icon', type: 'icon' },
       { key: 'iconScale', label: 'Scale', type: 'number', step: 0.1 },
       { key: '_output_type', label: 'Type', type: 'output_type' },
+      { key: 'speaker', label: 'Speaker', type: 'speaker' },
     ],
   },
   {
@@ -44,6 +64,7 @@ const sections = [
       { key: 'icon', label: 'Icon', type: 'icon' },
       { key: 'iconScale', label: 'Scale', type: 'number', step: 0.1 },
       { key: 'channel', label: 'Channel', type: 'number' },
+      { key: 'group', label: 'Group', type: 'group' },
     ],
   },
   {
@@ -56,9 +77,23 @@ const sections = [
       { key: 'icon', label: 'Icon', type: 'icon' },
       { key: 'iconScale', label: 'Scale', type: 'number', step: 0.1 },
       { key: 'bus', label: 'Bus', type: 'number' },
+      { key: 'group', label: 'Group', type: 'group' },
+    ],
+  },
+  {
+    key: 'groups',
+    title: 'Groups',
+    fields: [
+      { key: 'id', label: 'ID', type: 'text' },
+      { key: 'name', label: 'Name', type: 'text' },
     ],
   },
 ]
+
+// Select-backed fields store undefined for "none", which cleanConfig drops.
+function setOptional(item, key, val) {
+  item[key] = val || undefined
+}
 
 function addItem(section) {
   const item = {}
@@ -72,7 +107,23 @@ function addItem(section) {
 }
 
 function removeItem(sectionKey, idx) {
-  raw.value[sectionKey].splice(idx, 1)
+  const [removed] = raw.value[sectionKey].splice(idx, 1)
+  // Rows in a deleted group become ungrouped.
+  if (sectionKey === 'groups' && removed?.id) {
+    for (const key of ['inputs', 'fx']) {
+      for (const it of raw.value[key] || []) if (it.group === removed.id) delete it.group
+    }
+  }
+}
+
+// Renaming a group's ID carries its rows along.
+function setGroupId(item, val) {
+  const old = item.id
+  item.id = val
+  if (!old || !val) return
+  for (const key of ['inputs', 'fx']) {
+    for (const it of raw.value[key] || []) if (it.group === old) it.group = val
+  }
 }
 
 // ── Number fields ──
@@ -325,7 +376,7 @@ function menuAction(fn) {
         >
           <span class="drag-handle" @pointerdown="startDrag($event, section, idx)">⠿</span>
 
-          <div class="icon-preview">
+          <div v-if="section.key !== 'groups'" class="icon-preview">
             <IconSvg
               v-if="item.icon"
               :file="item.icon"
@@ -346,6 +397,33 @@ function menuAction(fn) {
                 <input type="number" :value="otVal(item)" @input="setOtVal(item, $event.target.value)" />
               </div>
             </template>
+
+            <select
+              v-else-if="f.type === 'speaker'"
+              :value="item.speaker || ''"
+              @change="setOptional(item, 'speaker', $event.target.value)"
+            >
+              <option value="">None</option>
+              <option v-for="o in speakerOptions(item)" :key="o.id" :value="o.id">{{ o.label }}</option>
+            </select>
+
+            <select
+              v-else-if="f.type === 'group'"
+              :value="item.group || ''"
+              @change="setOptional(item, 'group', $event.target.value)"
+            >
+              <option value="">None</option>
+              <option v-for="g in raw.groups.filter((g) => g.id)" :key="g.id" :value="g.id">
+                {{ g.name || g.id }}
+              </option>
+            </select>
+
+            <input
+              v-else-if="section.key === 'groups' && f.key === 'id'"
+              type="text"
+              :value="item.id || ''"
+              @input="setGroupId(item, $event.target.value)"
+            />
 
             <div v-else-if="f.type === 'icon'" class="icon-field">
               <button class="icon-pick-btn" @click="togglePicker(section.key, idx)">

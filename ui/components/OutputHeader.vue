@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { state, send } from '../store.js'
+import { state, send, speakers, setSpeakerPower } from '../store.js'
 import { dbToSpl, splToDb } from '../lib/volume.js'
 
 const props = defineProps({ output: Object })
@@ -8,6 +8,23 @@ const props = defineProps({ output: Object })
 const level = computed(() => state[props.output.wing_prop_level] ?? -144)
 const muted = computed(() => (state[props.output.wing_prop_mute] || 0) !== 0)
 const spl = computed(() => dbToSpl(level.value))
+
+// Linked Dutch & Dutch room (optional). 'missing' = linked but not found on
+// the network (asleep speakers still answer, so this means unreachable).
+const room = computed(() => (props.output.speaker ? speakers.value[props.output.speaker] : null))
+const power = computed(() => {
+  if (!props.output.speaker) return null
+  if (!room.value) return 'missing'
+  return room.value.on ? 'on' : 'off'
+})
+const powerTitle = computed(() => {
+  if (power.value === 'missing') return 'Speaker not found on the network'
+  const name = room.value.name
+  return power.value === 'on' ? `${name}: on (click to sleep)` : `${name}: asleep (click to wake on XLR/AES)`
+})
+function togglePower() {
+  if (power.value === 'on' || power.value === 'off') setSpeakerPower(props.output.speaker, power.value !== 'on')
+}
 
 const segs = computed(() => {
   const out = []
@@ -60,8 +77,20 @@ function onDown(e) {
     <div class="level-bar">
       <div v-for="(c, i) in segs" :key="i" class="seg" :class="c"></div>
     </div>
-    <div class="muted-label" :class="{ active: muted }" @click.stop="toggleMute" @pointerdown.stop>
-      MUTED
+    <div class="output-header-bottom">
+      <span
+        v-if="power"
+        class="power-btn"
+        :class="power"
+        :title="powerTitle"
+        @click.stop="togglePower"
+        @pointerdown.stop
+      >
+        <svg viewBox="0 0 24 24"><path d="M12 3v8" /><path d="M6.3 6.8a8 8 0 1 0 11.4 0" /></svg>
+      </span>
+      <div class="muted-label" :class="{ active: muted }" @click.stop="toggleMute" @pointerdown.stop>
+        MUTED
+      </div>
     </div>
   </div>
 </template>

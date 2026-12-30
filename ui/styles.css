@@ -20,8 +20,19 @@ body { background: #000; color: #fff; font-family: -apple-system, BlinkMacSystem
 .header-fx { width: 200px; flex-shrink: 0; display: flex; gap: 5px; }
 .header-fx span { flex: 1; font-size: 14px; font-weight: bold; text-transform: uppercase; text-align: center; padding: 4px 0; }
 
-.output-header { flex: 1; cursor: pointer; touch-action: none; text-align: center; }
-.output-header-top { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 8px; cursor: pointer; }
+.output-header { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; touch-action: none; text-align: center; }
+.output-header-top { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 8px; cursor: pointer; }
+/* Speaker power sits at the left end of the MUTED strip, so it never
+   widens the header or crowds the name. */
+.output-header-bottom { display: flex; gap: 4px; align-items: center; margin-top: 5px; }
+.output-header-bottom .muted-label { flex: 1; margin-top: 0; }
+.power-btn { display: flex; align-items: center; justify-content: center; width: 20px; height: 16px; border-radius: 3px; cursor: pointer; flex-shrink: 0; }
+.power-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.power-btn.on { color: #4caf50; }
+.power-btn.off { color: #666; }
+.power-btn.missing { color: #a33; cursor: default; opacity: 0.6; }
+.power-btn:not(.missing):hover { background: rgba(255,255,255,0.1); }
+.power-btn:not(.missing):active { opacity: 0.5; }
 .output-header-top .oh-name { font-size: 14px; font-weight: bold; text-transform: uppercase; }
 .level-bar { display: flex; gap: 1px; height: 12px; }
 .level-bar .seg { flex: 1; }
@@ -40,6 +51,23 @@ body { background: #000; color: #fff; font-family: -apple-system, BlinkMacSystem
 .input-label .input-name { font-weight: bold; }
 .input-outputs { flex: 1; display: flex; gap: 5px; }
 .input-fxs { width: 200px; flex-shrink: 0; display: flex; gap: 0; justify-content: center; }
+
+/* Row groups */
+/* No side border/padding: grouped rows must keep the exact column widths of
+   ungrouped ones so the output columns stay aligned. */
+.row-group { margin: 10px 0 12px; }
+.group-header { display: flex; gap: 20px; align-items: center; cursor: pointer; padding: 6px 0; border-bottom: 1px solid #222; margin-bottom: 5px; }
+.row-group.collapsed .group-header { margin-bottom: 0; }
+.group-header:hover .group-name { color: #fff; }
+.group-label { width: 200px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 8px; }
+.group-chevron { width: 16px; height: 16px; fill: none; stroke: #888; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); transition: transform 0.15s; flex-shrink: 0; }
+.group-header.collapsed .group-chevron { transform: none; }
+.group-name { font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: #bbb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.group-count { font-size: 12px; color: #555; }
+.group-outputs { flex: 1; display: flex; gap: 5px; }
+.group-out { flex: 1; display: flex; gap: 3px; justify-content: center; flex-wrap: wrap; min-height: 10px; }
+.group-swatch { width: 10px; height: 10px; border-radius: 2px; }
+.group-fx-spacer { width: 200px; flex-shrink: 0; }
 
 /* OutBox */
 .outbox { flex: 1; height: 62px; border: 2px solid; position: relative; cursor: pointer; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; }

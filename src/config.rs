@@ -3,6 +3,9 @@ use serde::Serialize;
 
 #[derive(Serialize, Clone)]
 pub struct ResolvedConfig {
+    /// Named row groups. Rows reference one by id; the mixer places each
+    /// group where its first member would be.
+    pub groups: Vec<ResolvedGroup>,
     pub outputs: Vec<ResolvedOutput>,
     pub inputs: Vec<ResolvedInput>,
     pub fx: Vec<ResolvedFx>,
@@ -15,6 +18,12 @@ pub struct ResolvedConfig {
 }
 
 #[derive(Serialize, Clone)]
+pub struct ResolvedGroup {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Clone)]
 pub struct ResolvedOutput {
     pub id: String,
     pub name: String,
@@ -24,6 +33,9 @@ pub struct ResolvedOutput {
     pub icon_scale: Option<f64>,
     pub wing_prop_level: i32,
     pub wing_prop_mute: i32,
+    /// Dutch & Dutch room id whose power this output controls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -35,6 +47,8 @@ pub struct ResolvedInput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon_scale: Option<f64>,
     pub channel: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -46,6 +60,8 @@ pub struct ResolvedFx {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon_scale: Option<f64>,
     pub bus: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -61,6 +77,10 @@ pub struct ResolvedFxSource {
     pub fx_id: String,
     pub output_id: String,
     pub wing_prop_send: i32,
+}
+
+fn opt_str(v: &serde_json::Value, key: &str) -> Option<String> {
+    v.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
 fn name_to_id(path: &str) -> i32 {
@@ -110,6 +130,7 @@ pub fn resolve_config(raw: &serde_json::Value) -> ResolvedConfig {
             icon_scale: o.get("iconScale").and_then(|v| v.as_f64()),
             wing_prop_level,
             wing_prop_mute,
+            speaker: opt_str(o, "speaker"),
         });
         output_infos.push(OutputInfo {
             id: id.clone(),
@@ -138,6 +159,7 @@ pub fn resolve_config(raw: &serde_json::Value) -> ResolvedConfig {
             icon: f["icon"].as_str().unwrap().to_string(),
             icon_scale: f.get("iconScale").and_then(|v| v.as_f64()),
             bus: bus.clone(),
+            group: opt_str(f, "group"),
         });
         fx_infos.push(FxInfo {
             id: id.clone(),
@@ -158,6 +180,7 @@ pub fn resolve_config(raw: &serde_json::Value) -> ResolvedConfig {
             icon: i["icon"].as_str().unwrap().to_string(),
             icon_scale: i.get("iconScale").and_then(|v| v.as_f64()),
             channel,
+            group: opt_str(i, "group"),
         });
 
         // Wire input → each output
@@ -192,7 +215,20 @@ pub fn resolve_config(raw: &serde_json::Value) -> ResolvedConfig {
         }
     }
 
+    let groups = raw["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| {
+            Some(ResolvedGroup {
+                id: opt_str(g, "id")?,
+                name: g["name"].as_str().unwrap_or("").to_string(),
+            })
+        })
+        .collect();
+
     ResolvedConfig {
+        groups,
         outputs,
         inputs,
         fx,

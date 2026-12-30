@@ -1,5 +1,9 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { readFileSync } from 'node:fs'
+
+// Shown in the mixer's fine print; tauri.conf.json is the app's version of record.
+const { version } = JSON.parse(readFileSync(new URL('./tauri.conf.json', import.meta.url), 'utf8'))
 
 // The Rust app serves the built frontend from `static/` via its own axum server
 // (which also hosts /api and /ws). So we build into `static/` with fixed asset
@@ -8,6 +12,7 @@ import vue from '@vitejs/plugin-vue'
 export default defineConfig({
   root: 'ui',
   plugins: [vue()],
+  define: { __APP_VERSION__: JSON.stringify(version) },
   // Those runtime files (manifest.json, /icons, sw.js, ...) are served by axum,
   // not managed by Vite — disable public-dir handling so Vite leaves the
   // absolute `/...` references in index.html untouched.

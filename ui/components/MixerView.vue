@@ -1,9 +1,12 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { config, view } from '../store.js'
+import { compact, dense, openZone, speakersOpen, fxOpen } from '../lib/layout.js'
 import OutputHeader from './OutputHeader.vue'
 import InputRow from './InputRow.vue'
 import GroupHeader from './GroupHeader.vue'
+
+const version = __APP_VERSION__
 
 // Rows (inputs, then fx) become blocks: a grouped row pulls its whole group
 // in at the position of the group's first member; ungrouped rows stand alone.
@@ -56,7 +59,11 @@ function toggleGroup(id) {
 </script>
 
 <template>
-  <div id="mixer">
+  <div
+    id="mixer"
+    :class="{ compact, dense, 'open-fx': compact && fxOpen, 'open-speakers': compact && speakersOpen }"
+    :style="{ '--n-fx': config.fx.length }"
+  >
     <!-- Header row: output controllers + FX labels -->
     <div class="header-row">
       <div class="header-left">
@@ -67,11 +74,21 @@ function toggleGroup(id) {
           </svg>
         </span>
       </div>
-      <div class="header-outputs">
-        <OutputHeader v-for="o in config.outputs" :key="o.id" :output="o" />
+      <div class="header-zone header-zone-outputs" @click="openZone = 'speakers'">
+        <div v-if="compact" class="zone-tab speakers" :class="{ open: speakersOpen }">
+          <svg viewBox="0 0 24 24"><polyline points="8 5 16 12 8 19" /></svg>Speakers
+        </div>
+        <div class="header-outputs">
+          <OutputHeader v-for="o in config.outputs" :key="o.id" :output="o" :collapsed="!speakersOpen" />
+        </div>
       </div>
-      <div class="header-fx">
-        <span v-for="f in config.fx" :key="f.id">FX {{ f.name }}</span>
+      <div class="header-zone header-zone-fx" @click="openZone = 'fx'">
+        <div v-if="compact" class="zone-tab fx" :class="{ open: fxOpen }">
+          <svg viewBox="0 0 24 24"><polyline points="8 5 16 12 8 19" /></svg>FX
+        </div>
+        <div class="header-fx">
+          <span v-for="f in config.fx" :key="f.id">{{ compact ? f.name : 'FX ' + f.name }}</span>
+        </div>
       </div>
     </div>
 
@@ -92,5 +109,7 @@ function toggleGroup(id) {
         </div>
       </template>
     </div>
+
+    <div class="app-version">Studio161 {{ version }}</div>
   </div>
 </template>

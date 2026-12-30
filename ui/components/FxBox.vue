@@ -62,6 +62,7 @@ function onClick() {
 }
 
 function onDown(e) {
+  wasDrag = false // a drag cut short by scrolling leaves no click to clear it
   const startX = e.clientX
   const origLevel = state[props.src.wing_prop_level] ?? 0
   let didDrag = false

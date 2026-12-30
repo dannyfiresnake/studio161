@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/nicedoc/json-schemas/main/tauri/tauri.conf.json",
   "productName": "Studio161",
   "identifier": "com.studio161.web",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "build": {
     "frontendDist": "http://localhost:3161"
   },

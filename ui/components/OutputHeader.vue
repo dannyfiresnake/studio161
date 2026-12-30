@@ -1,9 +1,13 @@
 <script setup>
 import { computed } from 'vue'
 import { state, send, speakers, setSpeakerPower } from '../store.js'
+import { compact } from '../lib/layout.js'
 import { dbToSpl, splToDb } from '../lib/volume.js'
 
-const props = defineProps({ output: Object })
+const props = defineProps({
+  output: Object,
+  collapsed: Boolean, // status only: name, level and mute, no controls
+})
 
 const level = computed(() => state[props.output.wing_prop_level] ?? -144)
 const muted = computed(() => (state[props.output.wing_prop_mute] || 0) !== 0)
@@ -33,6 +37,16 @@ const segs = computed(() => {
     else out.push(i === 13 ? 'off-zero' : 'off')
   }
   return out
+})
+
+// Names usually lead with an emoji; the narrow strip only has room for a letter.
+const initial = computed(() => (props.output.name.match(/[\p{L}\p{N}]/u) || ['?'])[0])
+
+// When compact, the power button takes the emoji's place above the name, so
+// outputs without one don't get an empty row under their mute button.
+const label = computed(() => {
+  const n = props.output.name
+  return (compact.value && power.value && n.replace(/^[^\p{L}\p{N}]+/u, '')) || n
 })
 
 function toggleMute() {
@@ -70,16 +84,32 @@ function onDown(e) {
 </script>
 
 <template>
-  <div class="output-header" @pointerdown="onDown">
+  <div v-if="collapsed" class="output-status" :class="{ muted }" :title="output.name">
+    <span class="os-name" :style="{ color: output.color }">{{ initial }}</span>
+    <div class="os-bar"><div :style="{ height: spl * 5 + '%' }"></div></div>
+    <span class="os-mute">M</span>
+    <span v-if="power" class="os-power" :class="power"></span>
+  </div>
+  <div v-else class="output-header" @pointerdown="onDown">
+    <span
+      v-if="power && compact"
+      class="power-btn"
+      :class="power"
+      :title="powerTitle"
+      @click.stop="togglePower"
+      @pointerdown.stop
+    >
+      <svg viewBox="0 0 24 24"><path d="M12 3v8" /><path d="M6.3 6.8a8 8 0 1 0 11.4 0" /></svg>
+    </span>
     <div class="output-header-top" @click.stop="toggleMute">
-      <span class="oh-name" :style="{ color: output.color }">{{ output.name }}</span>
+      <span class="oh-name" :style="{ color: output.color }">{{ label }}</span>
     </div>
     <div class="level-bar">
       <div v-for="(c, i) in segs" :key="i" class="seg" :class="c"></div>
     </div>
     <div class="output-header-bottom">
       <span
-        v-if="power"
+        v-if="power && !compact"
         class="power-btn"
         :class="power"
         :title="powerTitle"

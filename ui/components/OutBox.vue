@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { state, send } from '../store.js'
 import { darken } from '../lib/color.js'
+import { iconFactor } from '../lib/layout.js'
 import IconSvg from './IconSvg.vue'
 
 const props = defineProps({
@@ -67,6 +68,7 @@ function onClick() {
 }
 
 function onDown(e) {
+  wasDrag = false // a drag cut short by scrolling leaves no click to clear it
   if (!(props.isInput && hasLevel.value)) return // level drag is inputs-only
   const startX = e.clientX
   const origLevel = state[props.src.wing_prop_level] ?? 0
@@ -108,7 +110,7 @@ function onDown(e) {
       {{ volText }}
     </span>
     <div v-else class="outbox-icon">
-      <IconSvg :file="output.icon" :color="output.color" :height="36 * (output.icon_scale || 1)" />
+      <IconSvg :file="output.icon" :color="output.color" :height="36 * iconFactor * (output.icon_scale || 1)" />
     </div>
 
     <div v-if="meterSegs" class="outbox-meter">

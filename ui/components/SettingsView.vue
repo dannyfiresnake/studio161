@@ -45,10 +45,10 @@ const sections = [
     key: 'outputs',
     title: 'Outputs',
     fields: [
+      { key: 'icon', label: 'Icon', type: 'icon' },
       { key: 'id', label: 'ID', type: 'text' },
       { key: 'name', label: 'Name', type: 'text' },
       { key: 'color', label: 'Color', type: 'color' },
-      { key: 'icon', label: 'Icon', type: 'icon' },
       { key: 'iconScale', label: 'Scale', type: 'number', step: 0.1 },
       { key: '_output_type', label: 'Type', type: 'output_type' },
       { key: 'speaker', label: 'Speaker', type: 'speaker' },
@@ -58,10 +58,10 @@ const sections = [
     key: 'inputs',
     title: 'Inputs',
     fields: [
+      { key: 'icon', label: 'Icon', type: 'icon' },
       { key: 'id', label: 'ID', type: 'text' },
       { key: 'name', label: 'Name', type: 'text' },
       { key: 'color', label: 'Color', type: 'color' },
-      { key: 'icon', label: 'Icon', type: 'icon' },
       { key: 'iconScale', label: 'Scale', type: 'number', step: 0.1 },
       { key: 'channel', label: 'Channel', type: 'number' },
       { key: 'group', label: 'Group', type: 'group' },
@@ -71,10 +71,10 @@ const sections = [
     key: 'fx',
     title: 'FX',
     fields: [
+      { key: 'icon', label: 'Icon', type: 'icon' },
       { key: 'id', label: 'ID', type: 'text' },
       { key: 'name', label: 'Name', type: 'text' },
       { key: 'color', label: 'Color', type: 'color' },
-      { key: 'icon', label: 'Icon', type: 'icon' },
       { key: 'iconScale', label: 'Scale', type: 'number', step: 0.1 },
       { key: 'bus', label: 'Bus', type: 'number' },
       { key: 'group', label: 'Group', type: 'group' },
@@ -375,15 +375,6 @@ function menuAction(fn) {
           :class="{ dragging: drag.section === section.key && drag.index === idx }"
         >
           <span class="drag-handle" @pointerdown="startDrag($event, section, idx)">⠿</span>
-
-          <div v-if="section.key !== 'groups'" class="icon-preview">
-            <IconSvg
-              v-if="item.icon"
-              :file="item.icon"
-              :color="item.color || '#fff'"
-              :height="20 * (item.iconScale || 1)"
-            />
-          </div>
 
           <div v-for="f in section.fields" :key="f.key" class="field">
             <label>{{ f.label }}</label>
